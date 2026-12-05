@@ -120,14 +120,33 @@ def resposta_confirmacao(confirmacao_id: str, confirmado: bool) -> types.Content
 
 
 async def executar_turno(session_id: str, apartamento: str, conteudo: types.Content) -> dict:
-    resposta_texto = ""
-    async for evento in runner.run_async(
-        user_id=apartamento, session_id=session_id, new_message=conteudo
-    ):
-        if evento.is_final_response() and evento.content and evento.content.parts:
-            texto = "".join(parte.text for parte in evento.content.parts if getattr(parte, "text", None))
-            if texto:
-                resposta_texto = texto
+    """Roda um turno do runner, com retry se o modelo nao produzir nenhum evento.
+
+    Observado empiricamente: em pelo menos uma execucao, aprovar uma confirmacao
+    pendente (adk_request_confirmation) devolveu 200 sem erro, mas o
+    run_async nao gerou nenhum evento - nem texto, nem chamada de tool -, e a
+    acao original (autorizar_visitante) nunca foi retomada. Uma nova sessao, e
+    a mesma sessao poucos turnos depois, retomaram normalmente, então nao e um
+    problema estrutural de roteamento (o agente certo foi resolvido nas duas
+    vezes que funcionou) - tudo indica uma geracao vazia pontual do modelo
+    nessa chamada especifica. E exatamente a falha silenciosa que o enunciado
+    do desafio avisa ser a armadilha mais cara: a rota aceita a resposta, nada
+    quebra, e a acao simplesmente nao executa. Por isso, se o runner nao
+    produzir nenhum evento, repete a mesma chamada antes de desistir.
+    """
+    for tentativa in range(2):
+        resposta_texto = ""
+        eventos_recebidos = 0
+        async for evento in runner.run_async(
+            user_id=apartamento, session_id=session_id, new_message=conteudo
+        ):
+            eventos_recebidos += 1
+            if evento.is_final_response() and evento.content and evento.content.parts:
+                texto = "".join(parte.text for parte in evento.content.parts if getattr(parte, "text", None))
+                if texto:
+                    resposta_texto = texto
+        if eventos_recebidos > 0:
+            break
 
     sessao = await session_service.get_session(app_name=APP_NAME, user_id=apartamento, session_id=session_id)
     return {"resposta": resposta_texto, "confirmacoes_pendentes": confirmacoes_pendentes(sessao)}

@@ -38,6 +38,8 @@ O mesmo padrão, incondicional (toda autorização de visitante libera acesso), 
 
 Quem decide se uma confirmação ainda está pendente não é a conversa, é o histórico real de eventos: `app/api/runner.py:74-100` (`confirmacoes_pendentes`) recalcula as pendências varrendo `sessao.events`, e a rota `app/api/main.py:61-69` rejeita com `409` qualquer `id` que essa função não liste como pendente — inclusive um já respondido ou um que nunca existiu. Por isso "já estou confirmando aqui" dito na conversa não tem efeito algum: não existe caminho de código que leia o texto da mensagem para decidir se algo foi confirmado.
 
+**Falha observada e mitigação:** em um teste end-to-end, aprovar uma confirmação pendente devolveu `200` sem erro, mas o `Runner` não gerou nenhum evento — a ação original nunca foi retomada, uma falha silenciosa. Uma sessão nova e a mesma sessão poucos turnos depois retomaram normalmente com o mesmo histórico de tamanho comparável, então não parece ser um problema de roteamento entre agentes; tudo indica uma geração vazia pontual do modelo naquela chamada. `app/api/runner.py:122-146` (`executar_turno`) repete a chamada ao `Runner` uma vez quando ela não produz nenhum evento, antes de devolver a resposta.
+
 ### Garantia 2 — cada sessão pertence a um apartamento
 
 `app/api/runner.py:59-64` (`criar_sessao`):
